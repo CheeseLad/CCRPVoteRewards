@@ -49,11 +49,13 @@ namespace Teyhota.VoteRewards
                 return null;
             }
 
+            result = result?.Trim() ?? string.Empty;
+
             if (result.Length != 1)
             {
-                if (result == "Error: invalid server key")
+                if (result == "Error: invalid server key" || result == "Error: server key not found")
                 {
-                    LogErrorMainThread("\nVoteRewards >> API key is invalid\n");
+                    LogErrorMainThread($"\nVoteRewards >> API key is invalid ({result})\n");
                 }
                 else if (result == "Error: no server key")
                 {
@@ -61,7 +63,7 @@ namespace Teyhota.VoteRewards
                 }
                 else
                 {
-                    LogErrorMainThread($"\nVoteRewards >> {ServiceDisplayName}'s API cannot be used with this plugin\n");
+                    LogErrorMainThread($"\nVoteRewards >> Unexpected response from {ServiceDisplayName}'s API: {result}\n");
                 }
 
                 return null;
@@ -88,9 +90,11 @@ namespace Teyhota.VoteRewards
                 return false;
             }
 
+            result = result?.Trim() ?? string.Empty;
+
             if (result.Length != 1)
             {
-                LogErrorMainThread($"\nVoteRewards >> {ServiceDisplayName}'s API cannot be used with this plugin\n");
+                LogErrorMainThread($"\nVoteRewards >> Unexpected response from {ServiceDisplayName}'s API while claiming vote: {result}\n");
                 return false;
             }
 
