@@ -1,11 +1,13 @@
-﻿using System;
-using System.IO;
-using System.Net;
-using System.Xml;
-using Rocket.Core.Plugins;
-using Rocket.Unturned.Player;
-using Rocket.Unturned;
+using System;
+using System.Collections;
+using System.Linq;
 using Rocket.API.Collections;
+using Rocket.Core.Plugins;
+using Rocket.Unturned;
+using Rocket.Unturned.Player;
+using SDG.Unturned;
+using Steamworks;
+using UnityEngine;
 using Logger = Rocket.Core.Logging.Logger;
 
 namespace Teyhota.VoteRewards.Plugin
@@ -14,14 +16,8 @@ namespace Teyhota.VoteRewards.Plugin
     {
         public static string PluginName = "VoteRewards";
         public static string PluginVersion = "3.0.2";
-        public static string BuildVersion = "41";
-        public static string RocketVersion = "4.9.3.0";
-        public static string UnturnedVersion = "3.28.0.0";
-        public static string ThisDirectory = System.IO.Directory.GetCurrentDirectory() + @"\Plugins\VoteRewards\";
-
-        public static bool CustomKits = false;
-        public static bool Uconomy = false;
         public static VoteRewardsPlugin Instance;
+        public RewardExpirationManager ExpirationManager { get; private set; }
 
         public static void Write(string message)
         {
@@ -29,156 +25,92 @@ namespace Teyhota.VoteRewards.Plugin
             Console.WriteLine(message);
             Console.ResetColor();
         }
+
         public static void Write(string message, ConsoleColor color)
         {
             Console.ForegroundColor = color;
             Console.WriteLine(message);
             Console.ResetColor();
         }
-        public void CheckForUpdates(string xmlUrl)
-        {
-            string updateDir = System.IO.Directory.GetCurrentDirectory() + @"\Updates\VoteRewards\";
-            string downloadURL = "";
-            string newVersion = "";
-            string newBuild = "";
-            string updateInfo = "";
-            XmlTextReader reader = null;
-
-            try
-            {
-                reader = new XmlTextReader(xmlUrl);
-                reader.MoveToContent();
-                string elementName = "";
-
-                if ((reader.NodeType == XmlNodeType.Element) && (reader.Name == "appinfo"))
-                {
-                    while (reader.Read())
-                    {
-                        if (reader.NodeType == XmlNodeType.Element)
-                        {
-                            elementName = reader.Name;
-                        }
-                        else
-                        {
-                            if ((reader.NodeType == XmlNodeType.Text) && (reader.HasValue))
-                            {
-                                switch (elementName)
-                                {
-                                    case "version":
-                                        newVersion = reader.Value;
-                                        break;
-                                    case "build":
-                                        newBuild = reader.Value;
-                                        break;
-                                    case "url":
-                                        downloadURL = reader.Value;
-                                        break;
-                                    case "about":
-                                        updateInfo = reader.Value;
-                                        break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            catch
-            {
-                Logger.LogError("Update server down, please try again later\n");
-                return;
-            }
-            finally
-            {
-                if (reader != null)
-                {
-                    reader.Close();
-                }
-            }
-
-            if (newVersion == PluginVersion)
-            {
-                if (newBuild == BuildVersion)
-                {
-                    return;
-                }
-            }
-
-            if (!System.IO.Directory.Exists(updateDir))
-            {
-                System.IO.Directory.CreateDirectory(updateDir);
-            }
-
-            if (File.Exists(updateDir + "Update-" + newVersion + ".zip"))
-                return;
-
-            try
-            {
-                new WebClient().DownloadFile(downloadURL, updateDir + "Update-" + newVersion + ".zip");
-
-                Write(string.Format(updateInfo) + "\n", ConsoleColor.Green);
-            }
-            catch
-            {
-                Logger.LogError("The update has failed to download\n");
-            }
-        }
 
         protected override void Load()
         {
             Instance = this;
+            ExpirationManager = new RewardExpirationManager(Directory);
+            ExpirationManager.Load();
+            ExpirationManager.ProcessExpirations();
+            InvokeRepeating(nameof(CheckExpiredRewards), 60f, 60f);
+
             U.Events.OnPlayerConnected += OnPlayerConnected;
 
             Write("\n" + PluginName + " " + PluginVersion, ConsoleColor.Cyan);
-            Write("Made by Teyhota", ConsoleColor.Cyan);
-            Write("for Rocket " + RocketVersion + "\n", ConsoleColor.Cyan);
+            Write("Made by Teyhota\n", ConsoleColor.Cyan);
 
-            // update check
-            if (Instance.Configuration.Instance.DisableAutoUpdate != "true")
+            if (string.IsNullOrEmpty(Configuration.Instance.RewardGroup))
             {
-                CheckForUpdates("http://plugins.4unturned.tk/plugins/VoteRewards/update.xml");
+                Logger.LogError("VoteRewards >> No reward group configured\n");
             }
 
-            // optional dependencies
-            if (File.Exists(System.IO.Directory.GetCurrentDirectory() + @"\Plugins\CustomKits.dll"))
+            if (string.IsNullOrEmpty(Configuration.Instance.UnturnedServersApiKey))
             {
-                CustomKits = true;
-                Logger.Log("Optional dependency CustomKits has been detected\n", ConsoleColor.Gray);
-            }
-
-            if (File.Exists(System.IO.Directory.GetCurrentDirectory() + @"\Plugins\Uconomy.dll"))
-            {
-                Uconomy = true;
-                Logger.Log("Optional dependency Uconomy has been detected\n", ConsoleColor.Gray);
-            }
-
-            if (Configuration.Instance.Rewards.Count == 0)
-            {
-                Logger.LogError("VoteRewards >> No reward bundles found\n");
-            }
-
-            foreach (var service in Configuration.Instance.Services)
-            {
-                if (service.APIKey.Length == 0)
-                {
-                    Logger.LogError("VoteRewards >> API key(s) not found\n");
-                    break;
-                }
+                Logger.LogError("VoteRewards >> UnturnedServersApiKey not found\n");
             }
         }
 
         public void OnPlayerConnected(UnturnedPlayer player)
         {
-            if (Configuration.Instance.AlertOnJoin)
+            if (!Configuration.Instance.AlertOnJoin)
+            {
+                return;
+            }
+
+            if (ExpirationManager != null && ExpirationManager.HasActiveReward(player.Id, Configuration.Instance.RewardGroup))
+            {
+                return;
+            }
+
+            float delay = Configuration.Instance.AlertOnJoinDelaySeconds;
+            if (delay > 0f)
+            {
+                StartCoroutine(DelayedJoinAlert(player, delay));
+            }
+            else
             {
                 VoteRewards.HandleVote(player, false);
             }
         }
 
+        private IEnumerator DelayedJoinAlert(UnturnedPlayer player, float delaySeconds)
+        {
+            CSteamID steamId = player.CSteamID;
+            string playerId = player.Id;
+
+            yield return new WaitForSeconds(delaySeconds);
+
+            if (Instance == null || !Provider.clients.Any(c => c.playerID.steamID == steamId))
+            {
+                yield break;
+            }
+
+            if (ExpirationManager != null && ExpirationManager.HasActiveReward(playerId, Configuration.Instance.RewardGroup))
+            {
+                yield break;
+            }
+
+            VoteRewards.HandleVote(player, false);
+        }
+
+        private void CheckExpiredRewards()
+        {
+            ExpirationManager?.ProcessExpirations();
+        }
+
         protected override void Unload()
         {
+            StopAllCoroutines();
+            CancelInvoke(nameof(CheckExpiredRewards));
             U.Events.OnPlayerConnected -= OnPlayerConnected;
-
-            Write("Visit Plugins.4Unturned.tk for more!", ConsoleColor.Green);
+            Instance = null;
         }
 
         public override TranslationList DefaultTranslations
@@ -187,13 +119,13 @@ namespace Teyhota.VoteRewards.Plugin
             {
                 return new TranslationList()
                 {
-                    {"vote_page_msg", "Vote for us and receive a random reward!"},
                     {"already_voted", "You have already voted in the last 24 hours."},
                     {"not_yet_voted", "You have not yet voted for this server on {0}. Type /vote"},
                     {"pending_reward", "You have a pending reward for your vote! Type /reward"},
                     {"free_reward", "You gave {0} a free reward!"},
                     {"reward", "You've been rewarded {0}. Thanks for voting!"},
-                    {"reward_announcement", "{0} voted on {1} and has received a reward! Vote now!"},
+                    {"reward_expired", "Your {0} vote reward has expired! Type /vote and then /reward to renew it."},
+                    {"reward_announcement", "{0} voted and received the {1} rank! Type /vote then /reward to get yours!"},
                     {"failed_to_connect", "Failed to connect, please try again later..."}
                 };
             }

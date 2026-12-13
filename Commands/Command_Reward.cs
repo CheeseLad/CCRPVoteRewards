@@ -1,5 +1,4 @@
-﻿using System;
-using System.Linq;
+using System;
 using System.Collections.Generic;
 using Rocket.Unturned.Player;
 using Rocket.Unturned.Chat;
@@ -41,7 +40,7 @@ namespace Teyhota.VoteRewards.Commands
 
                     if (toPlayer != null)
                     {
-                        VoteRewards.GiveReward(toPlayer, Plugin.VoteRewardsPlugin.Instance.Configuration.Instance.Services.FirstOrDefault().Name);
+                        VoteRewards.GiveReward(toPlayer);
 
                         if (caller is ConsolePlayer)
                         {

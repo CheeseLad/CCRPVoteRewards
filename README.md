@@ -1,28 +1,20 @@
-# VoteRewards for Unturned 3.0
+# VoteRewards for Unturned 3.0 (CCRP)
 
-Receive rewards for voting on Unturned-Servers.net or UnturnedSL.com<br>
-Rewards can include Kits, Items, XP, Permission groups, Uconomy currency*, or CustomKits slots*<br>
+Receive rewards for voting on Unturned-Servers.net<br>
+Rewards grant Permission groups<br>
 Easy to configure
 
 ### Commands:
-/vote - Takes you to webpage to vote for server<br>
 /reward - Claim reward after voting for server<br>
 /reward &lt;player&gt; - Force-give a reward to a player if you have corresponding permission
 
 ### Permissions:
-voterewards.vote<br>
 voterewards.reward<br>
 voterewards.givereward
 
 ### Services:
-Unturned-Servers.net<br>
-UnturnedSL.com<br>
-Obs.erve.me
+Unturned-Servers.net
 
 ### Rewards:
-Type: item, Value: itemID (seperated by commas)<br>
-Type: xp, Value: Amount of xp<br>
-Type: group, Value: Name of permission group<br>
-Type: slot, Value: Item limit (Must have CustomKits installed)<br>
-Type: uconomy, Value: Amount of currency (Must have Uconomy installed)<br>
-...and more soon to come...
+Grants the permission group configured in `RewardGroup` (default: `Voter`).<br>
+Group rewards expire after `GroupExpirationHours` (default: 24 hours; set to `0` for permanent) and are persisted in `ActiveRewards.xml`.
